@@ -1,0 +1,28 @@
+ifeq ($(strip $(DEVKITPPC)),)
+$(error "Please set DEVKITPPC in your environment. export DEVKITPPC=<path to>devkitPPC")
+endif
+
+include $(DEVKITPPC)/wii_rules
+
+TARGET      := reel-rhythm-deluxe
+BUILD       := build
+SOURCES     := source
+INCLUDES    := include
+
+CFLAGS      := -g -O2 -Wall $(MACHDEP) $(INCLUDE)
+LDFLAGS     := -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
+LIBS        := -lgrrlib -lfat -lwiiuse -lbte -logc -lm
+
+CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+export OFILES := $(CFILES:.c=.o)
+
+all: $(TARGET).dol
+
+$(TARGET).dol: $(TARGET).elf
+elf2dol $< $@
+
+$(TARGET).elf: $(OFILES)
+$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+clean:
+rm -fr $(BUILD) $(TARGET).elf $(TARGET).dol
