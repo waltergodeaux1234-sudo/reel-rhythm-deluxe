@@ -141,7 +141,7 @@ int main(void) {
         { 1760.0f, 270.0f, 240.0f, 210.0f }
     };
 
-    const int SEG_BOUNCE = 1;
+    const int SEG_BOUNCE = 2;
     Platform base_bounce[3] = {
         { 282.0f,  375.0f, 76.0f, 16.0f },
         { 1005.0f, 365.0f, 76.0f, 16.0f },
