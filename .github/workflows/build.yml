@@ -23,6 +23,7 @@ jobs:
         run: |
           apt-get update && apt-get install -y zip
           cp reel-rhythm-deluxe.dol apps/reel-rhythm-deluxe/boot.dol
+          cp music.ogg apps/reel-rhythm-deluxe/music.ogg
           zip -r reel-rhythm-deluxe-hbc.zip apps/
       - name: Upload DOL
         uses: actions/upload-artifact@v4
