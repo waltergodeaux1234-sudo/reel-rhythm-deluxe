@@ -11,8 +11,8 @@ INCLUDES    := include
 
 VPATH       := $(SOURCES)
 
-INCLUDE     := -I$(CURDIR)/$(INCLUDES) -I$(LIBOGC_INC) -I$(PORTLIBS)/include
-LIBPATHS    := -L$(LIBOGC_LIB) -L$(PORTLIBS)/lib
+INCLUDE     := -I$(CURDIR)/$(INCLUDES) -I$(LIBOGC_INC) $(foreach dir,$(PORTLIBS),-I$(dir)/include)
+LIBPATHS    := -L$(LIBOGC_LIB) $(foreach dir,$(PORTLIBS),-L$(dir)/lib)
 
 CFLAGS      := -g -O2 -Wall $(MACHDEP) $(INCLUDE)
 LDFLAGS     := -g $(MACHDEP) -Wl,-Map,$(notdir $@).map $(LIBPATHS)
