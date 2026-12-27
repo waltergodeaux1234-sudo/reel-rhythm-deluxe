@@ -55,7 +55,11 @@ static void *ogg_thread_func(void *arg) {
             }
             if (total > 0 && !g_ogg_stop) {
                 int vol = g_music_on ? 255 : 0;
-                ASND_SetVoice(0, fmt, rate, 0, g_ogg_buf[buf_idx], (int)total, vol, vol, NULL);
+                if (ASND_StatusVoice(0) == SND_UNUSED) {
+                    ASND_SetVoice(0, fmt, rate, 0, g_ogg_buf[buf_idx], (int)total, vol, vol, NULL);
+                } else {
+                    ASND_AddVoice(0, g_ogg_buf[buf_idx], (int)total);
+                }
                 buf_idx ^= 1;
             }
         } else {
