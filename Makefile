@@ -11,12 +11,12 @@ INCLUDES    := include
 
 VPATH       := $(SOURCES)
 
-INCLUDE     := -I$(CURDIR)/$(INCLUDES) -I$(LIBOGC_INC) $(foreach dir,$(PORTLIBS),-I$(dir)/include)
-LIBPATHS    := -L$(LIBOGC_LIB) $(foreach dir,$(PORTLIBS),-L$(dir)/lib)
+INCLUDE     := -I$(CURDIR)/$(INCLUDES) -I$(LIBOGC_INC) $(foreach dir,$(PORTLIBS        := -lgrrlib -lpngu -lpng -ljpeg -lfreetype -lbz2 -lz -lfat -lwiiuse -lbte -logc -lm
+LIBPATHS    := -L$(LIBOGC_LIB) $(foreach dir,$(PORTLIBS        := -lgrrlib -lpngu -lpng -ljpeg -lfreetype -lbz2 -lz -lfat -lwiiuse -lbte -logc -lm
 
 CFLAGS      := -g -O2 -Wall $(MACHDEP) $(INCLUDE)
 LDFLAGS     := -g $(MACHDEP) -Wl,-Map,$(notdir $@).map $(LIBPATHS)
-LIBS        := -lgrrlib -lpngu -lpng -lz -ljpeg -lfreetype -lfat -lwiiuse -lbte -logc -lm
+LIBS        := -lgrrlib -lpngu -lpng -ljpeg -lfreetype -lbz2 -lz -lfat -lwiiuse -lbte -logc -lm
 
 CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 export OFILES := $(CFILES:.c=.o)
@@ -27,7 +27,7 @@ $(TARGET).dol: $(TARGET).elf
 	elf2dol $< $@
 
 $(TARGET).elf: $(OFILES)
-	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS        := -lgrrlib -lpngu -lpng -ljpeg -lfreetype -lbz2 -lz -lfat -lwiiuse -lbte -logc -lm
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
