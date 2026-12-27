@@ -90,7 +90,7 @@ int main(void) {
         px += vx;
         for (int i = 0; i < 2; i++) {
             Platform p = plats[i];
-            bool overlap_y = (py + player_h > p.y + 6.0f) && (py < p.y + p.h);
+            bool overlap_y = (py + player_h > p.y + 4.0f) && (py < p.y + p.h);
             bool overlap_x = (px + player_w > p.x) && (px < p.x + p.w);
             if (overlap_x && overlap_y) {
                 if (prev_x + player_w <= p.x + 2.0f) {
@@ -110,7 +110,7 @@ int main(void) {
         for (int i = 0; i < 2; i++) {
             Platform p = plats[i];
             bool overlap_x = (px + player_w > p.x) && (px < p.x + p.w);
-            bool landed_y  = (prev_y + player_h <= p.y + 10.0f) && (py + player_h >= p.y) && (vy >= 0.0f);
+            bool landed_y  = (prev_y + player_h <= p.y + 8.0f) && (py + player_h >= p.y) && (vy >= 0.0f);
             if (overlap_x && landed_y) {
                 py = p.y - player_h;
                 vy = 0.0f;
@@ -121,7 +121,7 @@ int main(void) {
         // Bouncy middle platform collision (super launch!)
         {
             bool overlap_x = (px + player_w > bounce_pad.x) && (px < bounce_pad.x + bounce_pad.w);
-            bool landed_y  = (prev_y + player_h <= bounce_pad.y + 12.0f) && (py + player_h >= bounce_pad.y) && (vy >= 0.0f);
+            bool landed_y  = (prev_y + player_h <= bounce_pad.y + 8.0f) && (py + player_h >= bounce_pad.y) && (vy >= 0.0f);
             if (overlap_x && landed_y) {
                 py = bounce_pad.y - player_h;
                 vy = -17.5f;   // Big super-bounce!
