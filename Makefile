@@ -19,10 +19,10 @@ export OFILES := $(CFILES:.c=.o)
 all: $(TARGET).dol
 
 $(TARGET).dol: $(TARGET).elf
-elf2dol $< $@
+	elf2dol $< $@
 
 $(TARGET).elf: $(OFILES)
-$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 clean:
-rm -fr $(BUILD) $(TARGET).elf $(TARGET).dol
+	rm -fr $(BUILD) $(TARGET).elf $(TARGET).dol
