@@ -55,6 +55,7 @@ static void *ogg_thread_func(void *arg) {
             }
             if (total > 0 && !g_ogg_stop) {
                 int vol = g_music_on ? 255 : 0;
+                DCFlushRange(g_ogg_buf[buf_idx], (u32)total);
                 if (ASND_StatusVoice(0) == SND_UNUSED) {
                     ASND_SetVoice(0, fmt, rate, 0, g_ogg_buf[buf_idx], (int)total, vol, vol, NULL);
                 } else {
@@ -444,7 +445,7 @@ int main(void) {
         if (cur_player && cur_player->w > 0 && cur_player->h > 0) {
             float sx = player_w / cur_player->w;
             float sy = player_h / cur_player->h;
-            GRRLIB_DrawImg(spx, py, cur_player, 0, sx, sy, 0xFFFFFFFF);
+            GRRLIB_Rectangle(spx, py, player_w, player_h, 0x29B6F6FF, 1); GRRLIB_Rectangle(spx + 4, py + 4, player_w - 8, 12, 0xE1F5FEFF, 1);
         } else {
             GRRLIB_Rectangle(spx, py, player_w, player_h, 0xFF7043FF, 1);
             GRRLIB_Rectangle(spx + 6, py + 4, player_w - 12, 14, 0xFFE0B2FF, 1);
