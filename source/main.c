@@ -213,6 +213,18 @@ const int SEG_NOTES = 10;
         px = 40.0f; py = 280.0f; vx = 4.2f; vy = 0.0f;
         hooked = false; cam_x = 0.0f; last_seg = 0;
     }
+        if (!checkpoint_reached && px >= 23000.0f) {
+        checkpoint_reached = true;
+        wave_flash = 18;
+    }
+    if (game_won && (WPAD_ButtonsDown(0) & WPAD_BUTTON_A)) {
+        game_won = false;
+        checkpoint_reached = false;
+        total_notes_collected = 0;
+        for (int i = 0; i < 30; i++) note_taken[i] = false;
+        px = 40.0f; py = 280.0f; vx = 4.2f; vy = 0.0f;
+        hooked = false; cam_x = 0.0f; last_seg = 0;
+    }
     if (beat_hit_flash > 0) beat_hit_flash--;
 
         int beat_phase = frame % FRAMES_PER_BEAT;
@@ -353,20 +365,17 @@ const int SEG_NOTES = 10;
 
         // Respawn in current segment if falling in water, or loop at 3 min end
         if (py > 480.0f) {
-            px = cur_ox + 40.0f;
-            py = 280.0f;
-            vy = 0.0f;
-            hooked = false;
-        } else if (px > WORLD_W - player_w) {
-            wave_flash = 24;
-            px = 40.0f;
-            py = 280.0f;
-            vy = 0.0f;
-            hooked = false;
-            cam_x = 0.0f;
-            last_seg = 0;
-            for (int i = 0; i < SEG_NOTES; i++) notes[i].collected = false;
-        }
+        px = checkpoint_reached ? 23000.0f : (cur_ox + 40.0f);
+        py = 280.0f;
+        vy = 0.0f;
+        hooked = false;
+    } else if (px > WORLD_W - player_w) {
+        game_won = true;
+        wave_flash = 24;
+        vx = 0.0f;
+        vy = 0.0f;
+        hooked = false;
+    }
 
         float target_cam = px - 160.0f;
         if (target_cam < 0.0f) target_cam = 0.0f;
