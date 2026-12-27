@@ -8,6 +8,8 @@ jobs:
     container: devkitpro/devkitppc:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install GRRLIB
+        run: dkp-pacman -S --noconfirm wii-grrlib || (apt-get update && apt-get install -y git && git clone --depth 1 https://github.com/GRRLIB/GRRLIB.git /tmp/grrlib && make -C /tmp/grrlib/GRRLIB clean all install)
       - name: Build GRRLIB project
         run: make
       - name: Upload DOL
