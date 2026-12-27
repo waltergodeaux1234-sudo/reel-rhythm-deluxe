@@ -1,6 +1,13 @@
 name: Build Reel Rhythm Deluxe
 
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -17,3 +24,8 @@ jobs:
         with:
           name: reel-rhythm-deluxe-dol
           path: reel-rhythm-deluxe.dol
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: reel-rhythm-deluxe.dol
