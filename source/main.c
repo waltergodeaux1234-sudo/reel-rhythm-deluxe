@@ -39,13 +39,13 @@ static void *ogg_thread_func(void *arg) {
     int fmt = (vi && vi->channels == 1) ? VOICE_MONO_16BIT : VOICE_STEREO_16BIT;
 
     while (!g_ogg_stop) {
-        if (ASND_StatusVoice(0) == SND_UNUSED) {
+        if (ASND_StatusVoice(0) == SND_UNUSED || ASND_StatusVoice(0) == SND_WAITING) {
             long total = 0;
             while (total < (long)sizeof(g_ogg_buf[0]) && !g_ogg_stop) {
                 long ret = ov_read(&g_vf, g_ogg_buf[buf_idx] + total,
                                    (int)(sizeof(g_ogg_buf[0]) - total), &current_section);
                 if (ret == 0) {
-                    ov_time_seek(&g_vf, 0);
+                    ov_raw_seek(&g_vf, 0);
                 } else if (ret > 0) {
                     total += ret;
                 } else {
