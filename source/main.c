@@ -1,278 +1,145 @@
 #include <grrlib.h>
-#include <stdlib.h>
-#include <math.h>
 #include <wiiuse/wpad.h>
+#include <math.h>
+#include <stdlib.h>
 
-#define SCREEN_W 640.0f
-#define SCREEN_H 480.0f
-
-#define GRAVITY         0.35f
-#define SPRING_K        0.045f
-#define DAMPING         0.985f
-#define PUMP_FORCE      0.25f
-#define REEL_SPEED      2.5f
-#define MIN_ROPE_LEN    40.0f
-#define MAX_ROPE_LEN    320.0f
-#define MAX_ANCHORS     8
-
-typedef struct {
-    float x, y;
-} Vec2;
-
-typedef struct {
-    float x, y;
-    float vx, vy;
-    float size;
-} Player;
-
-typedef struct {
-    float x, y, w, h;
-} Wall;
-
-typedef struct {
-    Vec2 anchors[MAX_ANCHORS]; // [0] is pufferfish anchor, rest are wrapped corners
-    int count;
-    float rest_length;
-    bool attached;
-} Rope;
-
-// Draw the N64-style pufferfish with red headphones at (cx, cy)
-static void drawPufferfishAnchor(float cx, float cy) {
-    // 1. Spikes behind the body (warm gold/tan)
-    GRRLIB_Circle(cx - 17, cy - 11, 4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx + 17, cy - 11, 4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx - 19, cy + 4,  4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx + 19, cy + 4,  4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx - 11, cy + 16, 4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx + 11, cy + 16, 4.0f, 0xD49B2AFF, true);
-    GRRLIB_Circle(cx,      cy - 18, 4.0f, 0xD49B2AFF, true);
-
-    // 2. Round pufferfish body + cream belly
-    GRRLIB_Circle(cx, cy, 17.0f, 0xF5BE41FF, true);       // Golden yellow body
-    GRRLIB_Circle(cx, cy + 6, 12.0f, 0xFFF3C4FF, true);   // Cream belly
-
-    // 3. Cute happy closed eyes (dark arcs / tiny lines)
-    GRRLIB_Line(cx - 8, cy - 2, cx - 5, cy - 5, 0x2B1E10FF);
-    GRRLIB_Line(cx - 5, cy - 5, cx - 2, cy - 2, 0x2B1E10FF);
-    GRRLIB_Line(cx + 2, cy - 2, cx + 5, cy - 5, 0x2B1E10FF);
-    GRRLIB_Line(cx + 5, cy - 5, cx + 8, cy - 2, 0x2B1E10FF);
-
-    // 4. Little smiling mouth
-    GRRLIB_Rectangle(cx - 3, cy + 2, 6, 3, 0x8C3B2BFF, true);
-
-    // 5. Red headphones (headband + ear cups)
-    GRRLIB_Circle(cx, cy - 3, 19.0f, 0xE62E3DFF, false);
-    GRRLIB_Circle(cx, cy - 4, 19.0f, 0xE62E3DFF, false);
-    GRRLIB_Circle(cx, cy - 5, 19.0f, 0xE62E3DFF, false);
-    // Cover bottom half of headband ring so it's just an arc over the top
-    // Left & right chunky red ear cups
-    GRRLIB_Rectangle(cx - 22, cy - 7, 7, 13, 0xE62E3DFF, true);
-    GRRLIB_Rectangle(cx - 20, cy - 5, 3, 9,  0xFF6B75FF, true); // Highlight
-    GRRLIB_Rectangle(cx + 15, cy - 7, 7, 13, 0xE62E3DFF, true);
-    GRRLIB_Rectangle(cx + 17, cy - 5, 3, 9,  0xFF6B75FF, true); // Highlight
-}
-
-static bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
-    float s1x = b.x - a.x, s1y = b.y - a.y;
-    float s2x = d.x - c.x, s2y = d.y - c.y;
-    float denom = (-s2x * s1y + s1x * s2y);
-    if (fabsf(denom) < 0.0001f) return false;
-    float s = (-s1y * (a.x - c.x) + s1x * (a.y - c.y)) / denom;
-    float t = ( s2x * (a.y - c.y) - s2y * (a.x - c.x)) / denom;
-    return (s >= 0.01f && s <= 0.99f && t >= 0.01f && t <= 0.99f);
-}
-
-static float dist2(Vec2 a, Vec2 b) {
-    float dx = b.x - a.x;
-    float dy = b.y - a.y;
-    return sqrtf(dx * dx + dy * dy);
-}
-
-static void updateRopeWrap(Rope *rope, Player *p, Wall w) {
-    if (!rope->attached || rope->count < 1) return;
-
-    Vec2 pPos = { p->x, p->y };
-    Vec2 topLeft  = { w.x, w.y };
-    Vec2 topRight = { w.x + w.w, w.y };
-    Vec2 botLeft  = { w.x, w.y + w.h };
-    Vec2 botRight = { w.x + w.w, w.y + w.h };
-
-    if (rope->count < MAX_ANCHORS) {
-        Vec2 last = rope->anchors[rope->count - 1];
-        Vec2 candidates[4] = { topLeft, topRight, botLeft, botRight };
-        Vec2 edgeA[4] = { topLeft, topRight, botLeft, topLeft };
-        Vec2 edgeB[4] = { botLeft, botRight, botRight, topRight };
-
-        for (int i = 0; i < 4; i++) {
-            if (dist2(last, candidates[i]) < 4.0f) continue;
-            if (segmentsIntersect(last, pPos, edgeA[i], edgeB[i])) {
-                rope->anchors[rope->count++] = candidates[i];
-                break;
-            }
-        }
-    }
-
-    if (rope->count >= 2) {
-        Vec2 prev = rope->anchors[rope->count - 2];
-        bool blocked =
-            segmentsIntersect(prev, pPos, topLeft, botLeft) ||
-            segmentsIntersect(prev, pPos, topRight, botRight) ||
-            segmentsIntersect(prev, pPos, topLeft, topRight) ||
-            segmentsIntersect(prev, pPos, botLeft, botRight);
-        if (!blocked) {
-            rope->count--;
-        }
-    }
-}
-
-void resolveWallCollision(Player *p, Wall w) {
-    float half = p->size / 2.0f;
-    float left   = p->x - half;
-    float right  = p->x + half;
-    float top    = p->y - half;
-    float bottom = p->y + half;
-
-    if (right > w.x && left < w.x + w.w && bottom > w.y && top < w.y + w.h) {
-        float overlapLeft   = right - w.x;
-        float overlapRight  = (w.x + w.w) - left;
-        float overlapTop    = bottom - w.y;
-        float overlapBottom = (w.y + w.h) - top;
-
-        float minOverlap = fminf(fminf(overlapLeft, overlapRight), fminf(overlapTop, overlapBottom));
-
-        if (minOverlap == overlapLeft)       { p->x = w.x - half;       p->vx *= -0.5f; }
-        else if (minOverlap == overlapRight) { p->x = w.x + w.w + half; p->vx *= -0.5f; }
-        else if (minOverlap == overlapTop)   { p->y = w.y - half;       p->vy *= -0.3f; }
-        else                                 { p->y = w.y + w.h + half; p->vy *= -0.5f; }
-    }
-}
+// Auto-generated headers from data/*.png
+#include "player_idle_png.h"
+#include "player_run1_png.h"
+#include "player_run2_png.h"
+#include "player_jump_png.h"
+#include "puffer_png.h"
+#include "puffer_bounce_png.h"
+#include "hook_png.h"
+#include "notes_png.h"
 
 int main(void) {
     GRRLIB_Init();
     WPAD_Init();
 
-    Player player = { 160.0f, 180.0f, 2.5f, 0.0f, 24.0f };
-    Wall wall = { 290.0f, 180.0f, 60.0f, 200.0f };
-    Rope rope;
-    rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f };
-    rope.count = 1;
-    rope.rest_length = 150.0f;
-    rope.attached = true;
+    // Load textures from embedded PNGs
+    GRRLIB_texImg *tex_idle   = GRRLIB_LoadTexture(player_idle_png);
+    GRRLIB_texImg *tex_run1   = GRRLIB_LoadTexture(player_run1_png);
+    GRRLIB_texImg *tex_run2   = GRRLIB_LoadTexture(player_run2_png);
+    GRRLIB_texImg *tex_jump   = GRRLIB_LoadTexture(player_jump_png);
+    GRRLIB_texImg *tex_puffer = GRRLIB_LoadTexture(puffer_png);
+    GRRLIB_texImg *tex_bounce = GRRLIB_LoadTexture(puffer_bounce_png);
+    GRRLIB_texImg *tex_hook   = GRRLIB_LoadTexture(hook_png);
+    GRRLIB_texImg *tex_notes  = GRRLIB_LoadTexture(notes_png);
+
+    // Basic beginner level player state
+    float px = 120.0f, py = 260.0f;
+    float vx = 0.0f, vy = 0.0f;
+    int facing = 1; // 1 = right, -1 = left
+    bool on_ground = false;
+
+    // Pufferfish anchor position (Level 1 center-right)
+    float anchor_x = 420.0f;
+    float anchor_y = 140.0f;
+    bool hooked = false;
+    int frame = 0;
+
+    const int ground_y = 360;
 
     while (1) {
         WPAD_ScanPads();
-        u32 held = WPAD_ButtonsHeld(0);
-        u32 down = WPAD_ButtonsDown(0);
+        u32 pressed = WPAD_ButtonsDown(0);
+        u32 held    = WPAD_ButtonsHeld(0);
+        frame++;
 
-        if (down & WPAD_BUTTON_HOME) break;
+        if (pressed & WPAD_BUTTON_HOME) break;
 
-        if (down & WPAD_BUTTON_B) {
-            player.x = 160.0f;
-            player.y = 180.0f;
-            player.vx = 2.5f;
-            player.vy = 0.0f;
-            rope.count = 1;
+        // Horizontal movement
+        vx = 0.0f;
+        if (held & WPAD_BUTTON_RIGHT) { vx =  4.0f; facing =  1; }
+        if (held & WPAD_BUTTON_LEFT)  { vx = -4.0f; facing = -1; }
+
+        // Jump
+        if ((pressed & WPAD_BUTTON_A) && on_ground) {
+            vy = -10.5f;
+            on_ground = false;
         }
 
-        if (down & WPAD_BUTTON_A) {
-            rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f };
-            rope.count = 1;
-            float d = dist2(rope.anchors[0], (Vec2){ player.x, player.y });
-            rope.rest_length = fmaxf(MIN_ROPE_LEN, fminf(d * 0.85f, MAX_ROPE_LEN));
-            rope.attached = true;
-        } else if (!(held & WPAD_BUTTON_A)) {
-            rope.attached = false;
-            rope.count = 1;
+        // Hook / Swing toggle toward the pufferfish
+        if (pressed & WPAD_BUTTON_B) hooked = !hooked;
+        if (hooked) {
+            float dx = anchor_x - px;
+            float dy = anchor_y - py;
+            px += dx * 0.06f;
+            py += dy * 0.06f;
+            vy *= 0.85f;
         }
 
-        if (held & WPAD_BUTTON_UP)   rope.rest_length -= REEL_SPEED;
-        if (held & WPAD_BUTTON_DOWN) rope.rest_length += REEL_SPEED;
-        if (rope.rest_length < MIN_ROPE_LEN) rope.rest_length = MIN_ROPE_LEN;
-        if (rope.rest_length > MAX_ROPE_LEN) rope.rest_length = MAX_ROPE_LEN;
+        // Gravity & movement
+        vy += 0.55f;
+        px += vx;
+        py += vy;
 
-        if (held & WPAD_BUTTON_LEFT)  player.vx -= PUMP_FORCE;
-        if (held & WPAD_BUTTON_RIGHT) player.vx += PUMP_FORCE;
+        // Floor collision
+        if (py >= ground_y - 64) {
+            py = ground_y - 64;
+            vy = 0.0f;
+            on_ground = true;
+        }
+        if (px < 20)  px = 20;
+        if (px > 580) px = 580;
 
-        player.vy += GRAVITY;
+        // --- DRAW SCENE ---
+        GRRLIB_FillScreen(0x66CCFFFF);
 
-        updateRopeWrap(&rope, &player, wall);
+        // Ocean strip & beginner wooden dock
+        GRRLIB_Rectangle(0, ground_y + 20, 640, 120, 0x1E88E5FF, 1);
+        GRRLIB_Rectangle(0, ground_y, 640, 28, 0x8D5524FF, 1);
+        GRRLIB_Rectangle(0, ground_y, 640, 6,  0xC68642FF, 1);
 
-        if (rope.attached) {
-            float used_len = 0.0f;
-            for (int i = 0; i < rope.count - 1; i++) {
-                used_len += dist2(rope.anchors[i], rope.anchors[i + 1]);
-            }
-            float active_rest = fmaxf(20.0f, rope.rest_length - used_len);
+        // Beat-bounce toggle every 20 frames for the pufferfish
+        bool beat = ((frame / 20) % 2 == 0);
+        GRRLIB_texImg *cur_puffer = beat ? tex_puffer : tex_bounce;
 
-            Vec2 pivot = rope.anchors[rope.count - 1];
-            float dx = player.x - pivot.x;
-            float dy = player.y - pivot.y;
-            float dist = sqrtf(dx * dx + dy * dy);
+        // Rod tip position based on facing direction
+        float rod_tip_x = (facing == 1) ? (px + 48.0f) : (px - 10.0f);
+        float rod_tip_y = py + 6.0f;
 
-            if (dist > active_rest && dist > 0.001f) {
-                float stretch = dist - active_rest;
-                float nx = dx / dist;
-                float ny = dy / dist;
+        // Keep the fish on the hook (hangs from line, or locks to anchor while swinging)
+        float fish_x = hooked ? anchor_x : (rod_tip_x + (facing * 32.0f));
+        float fish_y = hooked ? anchor_y : (rod_tip_y + 42.0f + (beat ? -3.0f : 3.0f));
 
-                float force = stretch * SPRING_K;
-                player.vx -= nx * force;
-                player.vy -= ny * force;
+        // Always draw the fishing line connecting the rod tip to the hook
+        GRRLIB_Line(rod_tip_x, rod_tip_y, fish_x, fish_y - 20.0f, 0xFFFFFFFF);
 
-                player.vx *= DAMPING;
-                player.vy *= DAMPING;
-            }
+        // Draw the pufferfish
+        GRRLIB_DrawImg(fish_x - 32.0f, fish_y - 32.0f, cur_puffer, 0, 0.5f, 0.5f, 0xFFFFFFFF);
+        if (beat) {
+            GRRLIB_DrawImg(fish_x + 18.0f, fish_y - 46.0f, tex_notes, 0, 0.35f, 0.35f, 0xFFFFFFFF);
         }
 
-        player.x += player.vx;
-        player.y += player.vy;
+        // Draw the rainbow hook right on top of the fish's red headphones
+        GRRLIB_DrawImg(fish_x - 16.0f, fish_y - 38.0f, tex_hook, 0, 0.45f, 0.45f, 0xFFFFFFFF);
 
-        resolveWallCollision(&player, wall);
-
-        if (player.x < player.size / 2.0f) { player.x = player.size / 2.0f; player.vx *= -0.7f; }
-        if (player.x > SCREEN_W - player.size / 2.0f) { player.x = SCREEN_W - player.size / 2.0f; player.vx *= -0.7f; }
-        if (player.y > SCREEN_H - player.size / 2.0f) { player.y = SCREEN_H - player.size / 2.0f; player.vy *= -0.6f; }
-        if (player.y < player.size / 2.0f) { player.y = player.size / 2.0f; player.vy *= -0.5f; }
-
-        // Sunny sky & ocean
-        GRRLIB_FillScreen(0x4AB3E8FF);
-        GRRLIB_Rectangle(0, SCREEN_H - 40.0f, SCREEN_W, 40.0f, 0x1D6FA5FF, true);
-
-        // Draw solid dock wall
-        GRRLIB_Rectangle(wall.x, wall.y, wall.w, wall.h, 0x8B5A2BFF, true);
-        GRRLIB_Rectangle(wall.x, wall.y, wall.w, 12.0f, 0xB8860BFF, true);
-
-        // Draw all wrapped rope segments
-        if (rope.attached) {
-            for (int i = 0; i < rope.count - 1; i++) {
-                GRRLIB_Line(rope.anchors[i].x, rope.anchors[i].y,
-                            rope.anchors[i + 1].x, rope.anchors[i + 1].y, 0xFFFFFFFF);
-            }
-            Vec2 pivot = rope.anchors[rope.count - 1];
-            float d = dist2(pivot, (Vec2){ player.x, player.y });
-            u32 lineColor = (d > 100.0f) ? 0xFF5C8AFF : 0xFFFFFFFF;
-            GRRLIB_Line(pivot.x, pivot.y, player.x, player.y, lineColor);
-
-            for (int i = 1; i < rope.count; i++) {
-                GRRLIB_Circle(rope.anchors[i].x, rope.anchors[i].y, 4.0f, 0xFFFF00FF, true);
-            }
+        // Pick player animation sprite
+        GRRLIB_texImg *cur_player = tex_idle;
+        if (!on_ground || hooked) {
+            cur_player = tex_jump;
+        } else if (vx != 0.0f) {
+            cur_player = ((frame / 8) % 2 == 0) ? tex_run1 : tex_run2;
         }
 
-        // Draw the Pufferfish with red headphones instead of the old bobber!
-        drawPufferfishAnchor(rope.anchors[0].x, rope.anchors[0].y);
-
-        // Player square
-        GRRLIB_Rectangle(
-            player.x - player.size / 2.0f,
-            player.y - player.size / 2.0f,
-            player.size,
-            player.size,
-            0x223344FF,
-            true
-        );
+        // Draw player (flip horizontally when facing left)
+        float scale_x = 0.5f * facing;
+        float draw_x  = (facing == 1) ? px : px + (cur_player->w * 0.5f);
+        GRRLIB_DrawImg(draw_x, py, cur_player, 0, scale_x, 0.5f, 0xFFFFFFFF);
 
         GRRLIB_Render();
     }
 
+    GRRLIB_FreeTexture(tex_idle);
+    GRRLIB_FreeTexture(tex_run1);
+    GRRLIB_FreeTexture(tex_run2);
+    GRRLIB_FreeTexture(tex_jump);
+    GRRLIB_FreeTexture(tex_puffer);
+    GRRLIB_FreeTexture(tex_bounce);
+    GRRLIB_FreeTexture(tex_hook);
+    GRRLIB_FreeTexture(tex_notes);
     GRRLIB_Exit();
     return 0;
 }
