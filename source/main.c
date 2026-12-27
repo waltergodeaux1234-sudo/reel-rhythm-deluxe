@@ -13,11 +13,14 @@
 #include "hook_png.h"
 #include "notes_png.h"
 
+typedef struct {
+    float x, y, w, h;
+} Platform;
+
 int main(void) {
     GRRLIB_Init();
     WPAD_Init();
 
-    // Load textures from embedded PNGs
     GRRLIB_texImg *tex_idle   = GRRLIB_LoadTexture(player_idle_png);
     GRRLIB_texImg *tex_run1   = GRRLIB_LoadTexture(player_run1_png);
     GRRLIB_texImg *tex_run2   = GRRLIB_LoadTexture(player_run2_png);
@@ -27,19 +30,26 @@ int main(void) {
     GRRLIB_texImg *tex_hook   = GRRLIB_LoadTexture(hook_png);
     GRRLIB_texImg *tex_notes  = GRRLIB_LoadTexture(notes_png);
 
-    // Basic beginner level player state
-    float px = 120.0f, py = 260.0f;
-    float vx = 0.0f, vy = 0.0f;
-    int facing = 1; // 1 = right, -1 = left
-    bool on_ground = false;
+    // Two mossy ground platforms
+    Platform plats[2] = {
+        { 0.0f,   360.0f, 220.0f, 120.0f }, // Left starting platform
+        { 420.0f, 270.0f, 220.0f, 210.0f }  // Higher right platform
+    };
 
-    // Pufferfish anchor position (Level 1 center-right)
-    float anchor_x = 420.0f;
-    float anchor_y = 140.0f;
+    // High-up hook anchor between the two platforms
+    float anchor_x = 320.0f;
+    float anchor_y = 65.0f;
+
+    // Player state
+    float px = 60.0f, py = 280.0f;
+    float vx = 0.0f, vy = 0.0f;
+    int facing = 1;
+    bool on_ground = false;
     bool hooked = false;
     int frame = 0;
 
-    const int ground_y = 360;
+    const float player_w = 40.0f;
+    const float player_h = 64.0f;
 
     while (1) {
         WPAD_ScanPads();
@@ -60,7 +70,7 @@ int main(void) {
             on_ground = false;
         }
 
-        // Hook / Swing toggle toward the pufferfish
+        // Toggle hook onto the high-up anchor
         if (pressed & WPAD_BUTTON_B) hooked = !hooked;
         if (hooked) {
             float dx = anchor_x - px;
@@ -71,52 +81,78 @@ int main(void) {
         }
 
         // Gravity & movement
+        float prev_y = py;
         vy += 0.55f;
         px += vx;
         py += vy;
 
-        // Floor collision
-        if (py >= ground_y - 64) {
-            py = ground_y - 64;
-            vy = 0.0f;
-            on_ground = true;
+        // Platform landing collisions
+        on_ground = false;
+        for (int i = 0; i < 2; i++) {
+            Platform p = plats[i];
+            bool overlap_x = (px + player_w > p.x) && (px < p.x + p.w);
+            bool landed_y  = (prev_y + player_h <= p.y + 8.0f) && (py + player_h >= p.y) && (vy >= 0.0f);
+            if (overlap_x && landed_y) {
+                py = p.y - player_h;
+                vy = 0.0f;
+                on_ground = true;
+            }
         }
-        if (px < 20)  px = 20;
-        if (px > 580) px = 580;
+
+        // Respawn on left platform if you fall into the water
+        if (py > 480.0f) {
+            px = 60.0f;
+            py = 280.0f;
+            vy = 0.0f;
+            hooked = false;
+        }
+
+        if (px < 0.0f)   px = 0.0f;
+        if (px > 590.0f) px = 590.0f;
 
         // --- DRAW SCENE ---
-        GRRLIB_FillScreen(0x66CCFFFF);
+        GRRLIB_FillScreen(0x66CCFFFF); // Bright sky blue
 
-        // Ocean strip & beginner wooden dock
-        GRRLIB_Rectangle(0, ground_y + 20, 640, 120, 0x1E88E5FF, 1);
-        GRRLIB_Rectangle(0, ground_y, 640, 28, 0x8D5524FF, 1);
-        GRRLIB_Rectangle(0, ground_y, 640, 6,  0xC68642FF, 1);
+        // Ocean strip at bottom
+        GRRLIB_Rectangle(0, 420, 640, 60, 0x1E88E5FF, 1);
+
+        // Draw mossy ground platforms
+        for (int i = 0; i < 2; i++) {
+            Platform p = plats[i];
+            GRRLIB_Rectangle(p.x, p.y, p.w, p.h, 0x795548FF, 1);       // Dirt/rock base
+            GRRLIB_Rectangle(p.x, p.y, p.w, 16,  0x4CAF50FF, 1);       // Green moss top
+            GRRLIB_Rectangle(p.x, p.y, p.w, 5,   0x81C784FF, 1);       // Lighter moss highlight
+        }
+
+        // High-up hook anchor target block (gold/yellow)
+        GRRLIB_Rectangle(anchor_x - 14, anchor_y - 14, 28, 28, 0xFFD54FFF, 1);
+        GRRLIB_Rectangle(anchor_x - 8,  anchor_y - 8,  16, 16, 0xFFFFFFFF, 1);
 
         // Beat-bounce toggle every 20 frames for the pufferfish
         bool beat = ((frame / 20) % 2 == 0);
         GRRLIB_texImg *cur_puffer = beat ? tex_puffer : tex_bounce;
 
-        // Rod tip position based on facing direction
+        // Rod tip position
         float rod_tip_x = (facing == 1) ? (px + 48.0f) : (px - 10.0f);
         float rod_tip_y = py + 6.0f;
 
-        // Keep the fish on the hook (hangs from line, or locks to anchor while swinging)
+        // Keep the fish on the hook (hangs from line, or locks onto the high anchor)
         float fish_x = hooked ? anchor_x : (rod_tip_x + (facing * 32.0f));
         float fish_y = hooked ? anchor_y : (rod_tip_y + 42.0f + (beat ? -3.0f : 3.0f));
 
-        // Always draw the fishing line connecting the rod tip to the hook
+        // Fishing line
         GRRLIB_Line(rod_tip_x, rod_tip_y, fish_x, fish_y - 20.0f, 0xFFFFFFFF);
 
-        // Draw the pufferfish
+        // Pufferfish + floating notes
         GRRLIB_DrawImg(fish_x - 32.0f, fish_y - 32.0f, cur_puffer, 0, 0.5f, 0.5f, 0xFFFFFFFF);
         if (beat) {
             GRRLIB_DrawImg(fish_x + 18.0f, fish_y - 46.0f, tex_notes, 0, 0.35f, 0.35f, 0xFFFFFFFF);
         }
 
-        // Draw the rainbow hook right on top of the fish's red headphones
+        // Rainbow hook on top of the pufferfish's red headphones
         GRRLIB_DrawImg(fish_x - 16.0f, fish_y - 38.0f, tex_hook, 0, 0.45f, 0.45f, 0xFFFFFFFF);
 
-        // Pick player animation sprite
+        // Pick player sprite
         GRRLIB_texImg *cur_player = tex_idle;
         if (!on_ground || hooked) {
             cur_player = tex_jump;
@@ -124,7 +160,6 @@ int main(void) {
             cur_player = ((frame / 8) % 2 == 0) ? tex_run1 : tex_run2;
         }
 
-        // Draw player (flip horizontally when facing left)
         float scale_x = 0.5f * facing;
         float draw_x  = (facing == 1) ? px : px + (cur_player->w * 0.5f);
         GRRLIB_DrawImg(draw_x, py, cur_player, 0, scale_x, 0.5f, 0xFFFFFFFF);
