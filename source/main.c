@@ -464,7 +464,7 @@ int main(void) {
         }
 
         // HUD TOP-RIGHT: Mute status dot (green = ON, red = MUTED)
-        u32 mute_col = g_music_on ? 0x4CAF50FF : 0xE53935FF;
+        u32 mute_col = !g_ogg_open ? 0xFFEB3BFF : (g_music_on ? 0x4CAF50FF : 0xE53935FF);
         GRRLIB_Circle(614, 24, 9, mute_col, 1);
         GRRLIB_Circle(614, 24, 9, 0xFFFFFFFF, 0);
 
