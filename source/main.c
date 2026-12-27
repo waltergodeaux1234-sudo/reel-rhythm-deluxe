@@ -22,6 +22,10 @@ typedef struct {
     bool collected;
 } Note;
 
+typedef struct {
+    float x, y;
+} Anchor;
+
 int main(void) {
     GRRLIB_Init();
     WPAD_Init();
@@ -35,36 +39,58 @@ int main(void) {
     GRRLIB_texImg *tex_hook   = GRRLIB_LoadTexture(hook_png);
     GRRLIB_texImg *tex_notes  = GRRLIB_LoadTexture(notes_png);
 
-    // Two mossy ground platforms
-    Platform plats[2] = {
-        { 0.0f,   360.0f, 220.0f, 120.0f }, // Left starting platform
-        { 420.0f, 270.0f, 220.0f, 210.0f }  // Higher right platform
+    const float WORLD_W = 2000.0f;
+
+    // 6 mossy ground platforms across the scrolling stage
+    const int NUM_PLATS = 6;
+    Platform plats[6] = {
+        { 0.0f,    360.0f, 220.0f, 120.0f }, // 1. Starting platform
+        { 420.0f,  270.0f, 220.0f, 210.0f }, // 2. Higher ledge
+        { 780.0f,  320.0f, 190.0f, 160.0f }, // 3. Mid bridge
+        { 1110.0f, 230.0f, 180.0f, 250.0f }, // 4. High lookout
+        { 1440.0f, 340.0f, 210.0f, 140.0f }, // 5. Low dock
+        { 1760.0f, 260.0f, 240.0f, 220.0f }  // 6. Far cliff
     };
 
-    // Bouncy trampoline platform centered in the gap
-    Platform bounce_pad = { 282.0f, 375.0f, 76.0f, 16.0f };
-    int bounce_timer = 0;
+    // 3 bouncy trampoline pads in the gaps
+    const int NUM_BOUNCE = 3;
+    Platform bounce_pads[3] = {
+        { 282.0f,  375.0f, 76.0f, 16.0f },
+        { 1005.0f, 365.0f, 76.0f, 16.0f },
+        { 1668.0f, 375.0f, 76.0f, 16.0f }
+    };
+    int bounce_timers[3] = { 0, 0, 0 };
 
-    // 5 collectible musical notes (respawn endlessly once all 5 are grabbed!)
-    const int NUM_NOTES = 5;
-    Note notes[5] = {
-        { 155.0f, 315.0f, false }, // Left platform
-        { 320.0f, 290.0f, false }, // Above bounce pad
-        { 320.0f, 145.0f, false }, // Below gold hook anchor
-        { 465.0f, 220.0f, false }, // Right platform low
-        { 565.0f, 210.0f, false }  // Right platform far
+    // 2 high-up gold hook anchors
+    const int NUM_ANCHORS = 2;
+    Anchor anchors[2] = {
+        { 320.0f,  65.0f },
+        { 1360.0f, 75.0f }
+    };
+    int active_anchor = 0;
+
+    // 10 collectible musical notes (respawn endlessly once all 10 are grabbed!)
+    const int NUM_NOTES = 10;
+    Note notes[10] = {
+        { 155.0f,  315.0f, false },
+        { 320.0f,  290.0f, false },
+        { 320.0f,  145.0f, false },
+        { 530.0f,  220.0f, false },
+        { 875.0f,  270.0f, false },
+        { 1043.0f, 210.0f, false },
+        { 1200.0f, 180.0f, false },
+        { 1360.0f, 150.0f, false },
+        { 1545.0f, 290.0f, false },
+        { 1880.0f, 200.0f, false }
     };
     int notes_collected = 0;
     int wave_flash = 0;
     int beat_hit_flash = 0;
 
-    // High-up hook anchor between the two platforms
-    float anchor_x = 320.0f;
-    float anchor_y = 65.0f;
-
     // Player state
     float px = 80.0f, py = 280.0f;
     float vx = 0.0f, vy = 0.0f;
+    float cam_x = 0.0f;
     int facing = 1;
     bool on_ground = false;
     bool hooked = false;
@@ -78,7 +104,9 @@ int main(void) {
         u32 pressed = WPAD_ButtonsDown(0);
         u32 held    = WPAD_ButtonsHeld(0);
         frame++;
-        if (bounce_timer > 0) bounce_timer--;
+        for (int i = 0; i < NUM_BOUNCE; i++) {
+            if (bounce_timers[i] > 0) bounce_timers[i]--;
+        }
         if (wave_flash > 0) wave_flash--;
         if (beat_hit_flash > 0) beat_hit_flash--;
 
@@ -91,17 +119,34 @@ int main(void) {
 
         // Horizontal movement (D-Pad Left / Right)
         vx = 0.0f;
-        if (held & WPAD_BUTTON_RIGHT) { vx =  4.2f; facing =  1; }
-        if (held & WPAD_BUTTON_LEFT)  { vx = -4.2f; facing = -1; }
+        if (held & WPAD_BUTTON_RIGHT) { vx =  4.5f; facing =  1; }
+        if (held & WPAD_BUTTON_LEFT)  { vx = -4.5f; facing = -1; }
 
         // Jump (A or 2 button)
         if ((pressed & (WPAD_BUTTON_A | WPAD_BUTTON_2)) && on_ground) {
-            vy = -11.0f;
+            vy = -11.5f;
             on_ground = false;
         }
 
-        // Toggle hook onto the high-up anchor (B or 1 button)
-        if (pressed & (WPAD_BUTTON_B | WPAD_BUTTON_1)) hooked = !hooked;
+        // Toggle hook onto the nearest high-up anchor (B or 1 button)
+        if (pressed & (WPAD_BUTTON_B | WPAD_BUTTON_1)) {
+            if (!hooked) {
+                float best_dist = 999999.0f;
+                for (int i = 0; i < NUM_ANCHORS; i++) {
+                    float d = fabsf(anchors[i].x - px);
+                    if (d < best_dist) {
+                        best_dist = d;
+                        active_anchor = i;
+                    }
+                }
+                hooked = true;
+            } else {
+                hooked = false;
+            }
+        }
+
+        float anchor_x = anchors[active_anchor].x;
+        float anchor_y = anchors[active_anchor].y;
         float hook_dx = 0.0f;
         float hook_dy = 0.0f;
         if (hooked) {
@@ -113,7 +158,7 @@ int main(void) {
         // 1. Horizontal move + solid wall collision
         float prev_x = px;
         px += vx + hook_dx;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < NUM_PLATS; i++) {
             Platform p = plats[i];
             if (py + player_h > p.y + 4.0f && py < p.y + p.h) {
                 if (px + player_w > p.x && px < p.x + p.w) {
@@ -134,7 +179,7 @@ int main(void) {
         py += vy + hook_dy;
 
         on_ground = false;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < NUM_PLATS; i++) {
             Platform p = plats[i];
             if (px + player_w > p.x && px < p.x + p.w) {
                 if (prev_y + player_h <= p.y + 8.0f && py + player_h >= p.y && vy >= 0.0f) {
@@ -145,18 +190,21 @@ int main(void) {
             }
         }
 
-        // 3. Bouncy middle platform collision
-        if (px + player_w > bounce_pad.x && px < bounce_pad.x + bounce_pad.w) {
-            if (prev_y + player_h <= bounce_pad.y + 8.0f && py + player_h >= bounce_pad.y && vy >= 0.0f) {
-                py = bounce_pad.y - player_h;
-                vy = -17.5f;
-                on_ground = false;
-                hooked = false;
-                bounce_timer = 10;
+        // 3. Bouncy trampoline pads collision
+        for (int i = 0; i < NUM_BOUNCE; i++) {
+            Platform bp = bounce_pads[i];
+            if (px + player_w > bp.x && px < bp.x + bp.w) {
+                if (prev_y + player_h <= bp.y + 8.0f && py + player_h >= bp.y && vy >= 0.0f) {
+                    py = bp.y - player_h;
+                    vy = -17.5f;
+                    on_ground = false;
+                    hooked = false;
+                    bounce_timers[i] = 10;
+                }
             }
         }
 
-        // 4. Collectible musical notes check (endless rhythm waves!)
+        // 4. Collectible musical notes check
         float p_cx = px + (player_w * 0.5f);
         float p_cy = py + (player_h * 0.5f);
         for (int i = 0; i < NUM_NOTES; i++) {
@@ -171,7 +219,7 @@ int main(void) {
             }
         }
 
-        // Respawn all 5 notes when the wave is cleared
+        // Respawn all 10 notes when the wave is cleared
         if (notes_collected >= NUM_NOTES) {
             notes_collected = 0;
             wave_flash = 18;
@@ -180,7 +228,7 @@ int main(void) {
             }
         }
 
-        // Respawn on left platform if you fall into the water
+        // Respawn on starting platform if you fall into the water
         if (py > 480.0f) {
             px = 80.0f;
             py = 280.0f;
@@ -188,40 +236,65 @@ int main(void) {
             hooked = false;
         }
 
-        if (px < 0.0f)   px = 0.0f;
-        if (px > 604.0f) px = 604.0f;
+        // World bounds
+        if (px < 0.0f) px = 0.0f;
+        if (px > WORLD_W - player_w) px = WORLD_W - player_w;
+
+        // Smooth scrolling camera centered on player
+        float target_cam = px - 260.0f;
+        if (target_cam < 0.0f) target_cam = 0.0f;
+        if (target_cam > WORLD_W - 640.0f) target_cam = WORLD_W - 640.0f;
+        cam_x += (target_cam - cam_x) * 0.14f;
 
         // --- DRAW SCENE ---
         if (wave_flash > 0 && ((wave_flash / 4) % 2 == 0)) {
-            GRRLIB_FillScreen(0xFFD54FFF); // Gold flash on full note wave!
+            GRRLIB_FillScreen(0xFFD54FFF);
         } else if (beat_hit_flash > 0) {
-            GRRLIB_FillScreen(0x80D8FFFF); // Subtle bright pulse on-beat!
+            GRRLIB_FillScreen(0x80D8FFFF);
         } else {
             GRRLIB_FillScreen(0x66CCFFFF);
+        }
+
+        // Decorative scrolling clouds in background
+        for (int i = 0; i < 6; i++) {
+            float cx = (i * 380.0f) - (cam_x * 0.3f) + 60.0f;
+            float cy = (i % 2 == 0) ? 75.0f : 120.0f;
+            GRRLIB_Circle(cx,      cy,     22, 0xFFFFFFBB, 1);
+            GRRLIB_Circle(cx + 22, cy - 6, 26, 0xFFFFFFBB, 1);
+            GRRLIB_Circle(cx + 46, cy,     20, 0xFFFFFFBB, 1);
         }
 
         // Ocean strip at bottom
         GRRLIB_Rectangle(0, 420, 640, 60, 0x1E88E5FF, 1);
 
-        // Draw mossy ground platforms
-        for (int i = 0; i < 2; i++) {
+        // Draw mossy ground platforms (offset by cam_x)
+        for (int i = 0; i < NUM_PLATS; i++) {
             Platform p = plats[i];
-            GRRLIB_Rectangle(p.x, p.y, p.w, p.h, 0x795548FF, 1);
-            GRRLIB_Rectangle(p.x, p.y, p.w, 16,  0x4CAF50FF, 1);
-            GRRLIB_Rectangle(p.x, p.y, p.w, 5,   0x81C784FF, 1);
+            float sx = p.x - cam_x;
+            GRRLIB_Rectangle(sx, p.y, p.w, p.h, 0x795548FF, 1);
+            GRRLIB_Rectangle(sx, p.y, p.w, 16,  0x4CAF50FF, 1);
+            GRRLIB_Rectangle(sx, p.y, p.w, 5,   0x81C784FF, 1);
         }
 
-        // Draw bouncy middle platform (pulses gently on the beat too!)
-        float squish = (bounce_timer > 0) ? 7.0f : (on_beat ? 2.0f : 0.0f);
-        GRRLIB_Rectangle(bounce_pad.x, bounce_pad.y + squish, bounce_pad.w, bounce_pad.h - squish, 0xFF4081FF, 1);
-        GRRLIB_Rectangle(bounce_pad.x + 6, bounce_pad.y + squish + 2, bounce_pad.w - 12, 4, 0xFFEB3BFF, 1);
-
-        // High-up hook anchor target block with pulsing rhythm ring
-        if (on_beat) {
-            GRRLIB_Circle(anchor_x, anchor_y, 24, 0xFFEB3BFF, 0);
+        // Draw bouncy trampoline pads
+        for (int i = 0; i < NUM_BOUNCE; i++) {
+            Platform bp = bounce_pads[i];
+            float sx = bp.x - cam_x;
+            float squish = (bounce_timers[i] > 0) ? 7.0f : (on_beat ? 2.0f : 0.0f);
+            GRRLIB_Rectangle(sx, bp.y + squish, bp.w, bp.h - squish, 0xFF4081FF, 1);
+            GRRLIB_Rectangle(sx + 6, bp.y + squish + 2, bp.w - 12, 4, 0xFFEB3BFF, 1);
         }
-        GRRLIB_Rectangle(anchor_x - 14, anchor_y - 14, 28, 28, 0xFFD54FFF, 1);
-        GRRLIB_Rectangle(anchor_x - 8,  anchor_y - 8,  16, 16, 0xFFFFFFFF, 1);
+
+        // Draw high-up gold hook anchors with pulsing rhythm rings
+        for (int i = 0; i < NUM_ANCHORS; i++) {
+            float sx = anchors[i].x - cam_x;
+            float sy = anchors[i].y;
+            if (on_beat) {
+                GRRLIB_Circle(sx, sy, 24, 0xFFEB3BFF, 0);
+            }
+            GRRLIB_Rectangle(sx - 14, sy - 14, 28, 28, 0xFFD54FFF, 1);
+            GRRLIB_Rectangle(sx - 8,  sy - 8,  16, 16, 0xFFFFFFFF, 1);
+        }
 
         // Beat-bounce offset
         float bob = beat_toggle ? -5.0f : 5.0f;
@@ -229,33 +302,27 @@ int main(void) {
         // Draw collectible musical notes
         for (int i = 0; i < NUM_NOTES; i++) {
             if (!notes[i].collected) {
+                float sx = notes[i].x - cam_x;
                 float ny = notes[i].y + bob;
                 if (on_beat) {
-                    GRRLIB_Circle(notes[i].x, ny, 16, 0xFFFFFFFF, 0);
+                    GRRLIB_Circle(sx, ny, 16, 0xFFFFFFFF, 0);
                 }
                 if (tex_notes && tex_notes->w > 0 && tex_notes->h > 0) {
-                    GRRLIB_DrawImg(notes[i].x - 16.0f, ny - 16.0f, tex_notes, 0,
+                    GRRLIB_DrawImg(sx - 16.0f, ny - 16.0f, tex_notes, 0,
                                    32.0f / tex_notes->w, 32.0f / tex_notes->h, 0xFFFFFFFF);
                 } else {
-                    GRRLIB_Circle(notes[i].x, ny, 11, 0xFFEB3BFF, 1);
-                    GRRLIB_Circle(notes[i].x, ny, 6,  0xFF4081FF, 1);
+                    GRRLIB_Circle(sx, ny, 11, 0xFFEB3BFF, 1);
+                    GRRLIB_Circle(sx, ny, 6,  0xFF4081FF, 1);
                 }
             }
         }
 
-        // HUD: 5 note slots in top-left corner (pulses with beat)
-        for (int i = 0; i < NUM_NOTES; i++) {
-            u32 col = (i < notes_collected) ? 0xFFEB3BFF : 0x00000066;
-            float r = (on_beat && i < notes_collected) ? 11.0f : 9.0f;
-            GRRLIB_Circle(26 + i * 26, 26, r, col, 1);
-            GRRLIB_Circle(26 + i * 26, 26, r, 0xFFFFFFFF, 0);
-        }
-
-        // Draw pufferfish
+        // Draw pufferfish (offset by cam_x)
         GRRLIB_texImg *cur_puffer = beat_toggle ? tex_puffer : tex_bounce;
-        float rod_tip_x = (facing == 1) ? (px + player_w + 10.0f) : (px - 10.0f);
+        float spx = px - cam_x;
+        float rod_tip_x = (facing == 1) ? (spx + player_w + 10.0f) : (spx - 10.0f);
         float rod_tip_y = py + 12.0f;
-        float fish_x = hooked ? anchor_x : (rod_tip_x + (facing * 32.0f));
+        float fish_x = hooked ? (anchor_x - cam_x) : (rod_tip_x + (facing * 32.0f));
         float fish_y = hooked ? anchor_y : (rod_tip_y + 38.0f + (beat_toggle ? -3.0f : 3.0f));
 
         GRRLIB_Line(rod_tip_x, rod_tip_y, fish_x, fish_y - 14.0f, 0xFFFFFFFF);
@@ -268,7 +335,7 @@ int main(void) {
             GRRLIB_Rectangle(fish_x - 18, fish_y - 18, 36, 8, 0xE53935FF, 1);
         }
 
-        // Draw player
+        // Draw player (offset by cam_x)
         GRRLIB_texImg *cur_player = tex_idle;
         if (!on_ground || hooked) {
             cur_player = tex_jump;
@@ -279,11 +346,19 @@ int main(void) {
         if (cur_player && cur_player->w > 0 && cur_player->h > 0) {
             float sx = (player_w / cur_player->w) * facing;
             float sy = player_h / cur_player->h;
-            float dx = (facing == 1) ? px : (px + player_w);
+            float dx = (facing == 1) ? spx : (spx + player_w);
             GRRLIB_DrawImg(dx, py, cur_player, 0, sx, sy, 0xFFFFFFFF);
         } else {
-            GRRLIB_Rectangle(px, py, player_w, player_h, 0xFF7043FF, 1);
-            GRRLIB_Rectangle(px + 6, py + 4, player_w - 12, 14, 0xFFE0B2FF, 1);
+            GRRLIB_Rectangle(spx, py, player_w, player_h, 0xFF7043FF, 1);
+            GRRLIB_Rectangle(spx + 6, py + 4, player_w - 12, 14, 0xFFE0B2FF, 1);
+        }
+
+        // HUD: 10 note slots in top-left corner (fixed on screen, pulses with beat)
+        for (int i = 0; i < NUM_NOTES; i++) {
+            u32 col = (i < notes_collected) ? 0xFFEB3BFF : 0x00000066;
+            float r = (on_beat && i < notes_collected) ? 9.5f : 8.0f;
+            GRRLIB_Circle(22 + i * 22, 24, r, col, 1);
+            GRRLIB_Circle(22 + i * 22, 24, r, 0xFFFFFFFF, 0);
         }
 
         GRRLIB_Render();
