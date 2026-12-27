@@ -9,6 +9,8 @@ BUILD       := build
 SOURCES     := source
 INCLUDES    := include
 
+VPATH       := $(SOURCES)
+
 CFLAGS      := -g -O2 -Wall $(MACHDEP) $(INCLUDE)
 LDFLAGS     := -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 LIBS        := -lgrrlib -lfat -lwiiuse -lbte -logc -lm
@@ -24,5 +26,8 @@ $(TARGET).dol: $(TARGET).elf
 $(TARGET).elf: $(OFILES)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
 clean:
-	rm -fr $(BUILD) $(TARGET).elf $(TARGET).dol
+	rm -fr $(BUILD) $(OFILES) $(TARGET).elf $(TARGET).dol
