@@ -13,6 +13,11 @@
 #define REEL_SPEED      2.5f
 #define MIN_ROPE_LEN    40.0f
 #define MAX_ROPE_LEN    320.0f
+#define MAX_ANCHORS     8
+
+typedef struct {
+    float x, y;
+} Vec2;
 
 typedef struct {
     float x, y;
@@ -25,12 +30,71 @@ typedef struct {
 } Wall;
 
 typedef struct {
-    float x, y;
+    Vec2 anchors[MAX_ANCHORS]; // [0] is hook, last element is current bend corner
+    int count;
     float rest_length;
     bool attached;
 } Rope;
 
-// Push the player cleanly out of a solid wall (AABB collision)
+// Helper: does line segment AB intersect segment CD?
+static bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
+    float s1x = b.x - a.x, s1y = b.y - a.y;
+    float s2x = d.x - c.x, s2y = d.y - c.y;
+    float denom = (-s2x * s1y + s1x * s2y);
+    if (fabsf(denom) < 0.0001f) return false;
+    float s = (-s1y * (a.x - c.x) + s1x * (a.y - c.y)) / denom;
+    float t = ( s2x * (a.y - c.y) - s2y * (a.x - c.x)) / denom;
+    return (s >= 0.01f && s <= 0.99f && t >= 0.01f && t <= 0.99f);
+}
+
+// Helper: distance between two points
+static float dist2(Vec2 a, Vec2 b) {
+    float dx = b.x - a.x;
+    float dy = b.y - a.y;
+    return sqrtf(dx * dx + dy * dy);
+}
+
+// Check if the last rope segment crosses a wall corner and wrap/unwrap
+static void updateRopeWrap(Rope *rope, Player *p, Wall w) {
+    if (!rope->attached || rope->count < 1) return;
+
+    Vec2 pPos = { p->x, p->y };
+    Vec2 topLeft  = { w.x, w.y };
+    Vec2 topRight = { w.x + w.w, w.y };
+    Vec2 botLeft  = { w.x, w.y + w.h };
+    Vec2 botRight = { w.x + w.w, w.y + w.h };
+
+    // 1. Wrap around wall edges if line crosses the wall
+    if (rope->count < MAX_ANCHORS) {
+        Vec2 last = rope->anchors[rope->count - 1];
+        Vec2 candidates[4] = { topLeft, topRight, botLeft, botRight };
+        Vec2 edgeA[4] = { topLeft, topRight, botLeft, topLeft };
+        Vec2 edgeB[4] = { botLeft, botRight, botRight, topRight };
+
+        for (int i = 0; i < 4; i++) {
+            if (dist2(last, candidates[i]) < 4.0f) continue; // Don't wrap on same corner
+            if (segmentsIntersect(last, pPos, edgeA[i], edgeB[i])) {
+                // Pick the closest top/bottom corner on that side
+                rope->anchors[rope->count++] = candidates[i];
+                break;
+            }
+        }
+    }
+
+    // 2. Unwrap if player swings back to clear line-of-sight to previous anchor
+    if (rope->count >= 2) {
+        Vec2 prev = rope->anchors[rope->count - 2];
+        bool blocked =
+            segmentsIntersect(prev, pPos, topLeft, botLeft) ||
+            segmentsIntersect(prev, pPos, topRight, botRight) ||
+            segmentsIntersect(prev, pPos, topLeft, topRight) ||
+            segmentsIntersect(prev, pPos, botLeft, botRight);
+        if (!blocked) {
+            rope->count--;
+        }
+    }
+}
+
 void resolveWallCollision(Player *p, Wall w) {
     float half = p->size / 2.0f;
     float left   = p->x - half;
@@ -46,7 +110,7 @@ void resolveWallCollision(Player *p, Wall w) {
 
         float minOverlap = fminf(fminf(overlapLeft, overlapRight), fminf(overlapTop, overlapBottom));
 
-        if (minOverlap == overlapLeft)   { p->x = w.x - half;       p->vx *= -0.5f; }
+        if (minOverlap == overlapLeft)       { p->x = w.x - half;       p->vx *= -0.5f; }
         else if (minOverlap == overlapRight) { p->x = w.x + w.w + half; p->vx *= -0.5f; }
         else if (minOverlap == overlapTop)   { p->y = w.y - half;       p->vy *= -0.3f; }
         else                                 { p->y = w.y + w.h + half; p->vy *= -0.5f; }
@@ -58,8 +122,12 @@ int main(void) {
     WPAD_Init();
 
     Player player = { 160.0f, 180.0f, 2.5f, 0.0f, 24.0f };
-    Wall wall = { 290.0f, 180.0f, 60.0f, 200.0f }; // Solid dock wall in the middle
-    Rope rope = { wall.x + wall.w, wall.y, 140.0f, true }; // Latched to top-right corner
+    Wall wall = { 290.0f, 180.0f, 60.0f, 200.0f };
+    Rope rope;
+    rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f }; // Floating bobber above the wall
+    rope.count = 1;
+    rope.rest_length = 150.0f;
+    rope.attached = true;
 
     while (1) {
         WPAD_ScanPads();
@@ -73,24 +141,19 @@ int main(void) {
             player.y = 180.0f;
             player.vx = 2.5f;
             player.vy = 0.0f;
+            rope.count = 1;
         }
 
-        // Hold A to latch onto the wall's nearest top corner!
+        // Hold A to latch onto the floating bobber above the wall
         if (down & WPAD_BUTTON_A) {
-            if (player.x < wall.x + wall.w / 2.0f) {
-                rope.x = wall.x;
-                rope.y = wall.y;
-            } else {
-                rope.x = wall.x + wall.w;
-                rope.y = wall.y;
-            }
-            float dx = player.x - rope.x;
-            float dy = player.y - rope.y;
-            float dist = sqrtf(dx * dx + dy * dy);
-            rope.rest_length = fmaxf(MIN_ROPE_LEN, fminf(dist * 0.85f, MAX_ROPE_LEN));
+            rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f };
+            rope.count = 1;
+            float d = dist2(rope.anchors[0], (Vec2){ player.x, player.y });
+            rope.rest_length = fmaxf(MIN_ROPE_LEN, fminf(d * 0.85f, MAX_ROPE_LEN));
             rope.attached = true;
         } else if (!(held & WPAD_BUTTON_A)) {
             rope.attached = false;
+            rope.count = 1;
         }
 
         if (held & WPAD_BUTTON_UP)   rope.rest_length -= REEL_SPEED;
@@ -103,13 +166,24 @@ int main(void) {
 
         player.vy += GRAVITY;
 
+        // Update corner wrapping before applying spring force
+        updateRopeWrap(&rope, &player, wall);
+
         if (rope.attached) {
-            float dx = player.x - rope.x;
-            float dy = player.y - rope.y;
+            // Compute how much rope is already used by wrapped segments
+            float used_len = 0.0f;
+            for (int i = 0; i < rope.count - 1; i++) {
+                used_len += dist2(rope.anchors[i], rope.anchors[i + 1]);
+            }
+            float active_rest = fmaxf(20.0f, rope.rest_length - used_len);
+
+            Vec2 pivot = rope.anchors[rope.count - 1];
+            float dx = player.x - pivot.x;
+            float dy = player.y - pivot.y;
             float dist = sqrtf(dx * dx + dy * dy);
 
-            if (dist > rope.rest_length && dist > 0.001f) {
-                float stretch = dist - rope.rest_length;
+            if (dist > active_rest && dist > 0.001f) {
+                float stretch = dist - active_rest;
                 float nx = dx / dist;
                 float ny = dy / dist;
 
@@ -125,10 +199,8 @@ int main(void) {
         player.x += player.vx;
         player.y += player.vy;
 
-        // Check solid collision against the wall
         resolveWallCollision(&player, wall);
 
-        // Screen bounds
         if (player.x < player.size / 2.0f) { player.x = player.size / 2.0f; player.vx *= -0.7f; }
         if (player.x > SCREEN_W - player.size / 2.0f) { player.x = SCREEN_W - player.size / 2.0f; player.vx *= -0.7f; }
         if (player.y > SCREEN_H - player.size / 2.0f) { player.y = SCREEN_H - player.size / 2.0f; player.vy *= -0.6f; }
@@ -140,20 +212,28 @@ int main(void) {
 
         // Draw solid dock wall
         GRRLIB_Rectangle(wall.x, wall.y, wall.w, wall.h, 0x8B5A2BFF, true);
-        GRRLIB_Rectangle(wall.x, wall.y, wall.w, 12.0f, 0xB8860BFF, true); // Top rim
+        GRRLIB_Rectangle(wall.x, wall.y, wall.w, 12.0f, 0xB8860BFF, true);
 
-        // Draw elastic fishing line
+        // Draw all wrapped rope segments
         if (rope.attached) {
-            float dx = player.x - rope.x;
-            float dy = player.y - rope.y;
-            float dist = sqrtf(dx * dx + dy * dy);
-            u32 lineColor = (dist > rope.rest_length + 30.0f) ? 0xFF5C8AFF : 0xFFFFFFFF;
-            GRRLIB_Line(rope.x, rope.y, player.x, player.y, lineColor);
+            for (int i = 0; i < rope.count - 1; i++) {
+                GRRLIB_Line(rope.anchors[i].x, rope.anchors[i].y,
+                            rope.anchors[i + 1].x, rope.anchors[i + 1].y, 0xFFFFFFFF);
+            }
+            Vec2 pivot = rope.anchors[rope.count - 1];
+            float d = dist2(pivot, (Vec2){ player.x, player.y });
+            u32 lineColor = (d > 100.0f) ? 0xFF5C8AFF : 0xFFFFFFFF;
+            GRRLIB_Line(pivot.x, pivot.y, player.x, player.y, lineColor);
+
+            // Small yellow dot at each wrapped corner bend
+            for (int i = 1; i < rope.count; i++) {
+                GRRLIB_Circle(rope.anchors[i].x, rope.anchors[i].y, 4.0f, 0xFFFF00FF, true);
+            }
         }
 
-        // Bobber anchor on the wall corner
-        GRRLIB_Circle(rope.x, rope.y, 10.0f, 0xFFDD33FF, true);
-        GRRLIB_Circle(rope.x, rope.y, 5.0f, 0xFF4444FF, true);
+        // Bobber anchor above the wall
+        GRRLIB_Circle(rope.anchors[0].x, rope.anchors[0].y, 10.0f, 0xFFDD33FF, true);
+        GRRLIB_Circle(rope.anchors[0].x, rope.anchors[0].y, 5.0f, 0xFF4444FF, true);
 
         // Player square
         GRRLIB_Rectangle(
