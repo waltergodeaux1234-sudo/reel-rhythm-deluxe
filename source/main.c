@@ -127,7 +127,7 @@ int main(void) {
 
     // Repeating 2000px segment x 23 = 46,000px (~3 minutes at 4.2 px/frame @ 60fps!)
     const int SEG_LEN = 2000;
-    const int NUM_SEGS = 120;
+    const int NUM_SEGS = 23;
     const float WORLD_W = (float)(SEG_LEN * NUM_SEGS);
     const int FRAMES_PER_BEAT = 30; // 120 BPM at 60 FPS
 
@@ -173,6 +173,7 @@ int main(void) {
     };
     int notes_collected = 0;
     int last_seg = 0;
+    bool game_won = false;
     int wave_flash = 0;
     int beat_hit_flash = 0;
 
