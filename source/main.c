@@ -445,7 +445,7 @@ int main(void) {
         if (cur_player && cur_player->w > 0 && cur_player->h > 0) {
             float sx = player_w / cur_player->w;
             float sy = player_h / cur_player->h;
-            GRRLIB_Rectangle(spx, py, player_w, player_h, 0x29B6F6FF, 1); GRRLIB_Rectangle(spx + 4, py + 4, player_w - 8, 12, 0xE1F5FEFF, 1);
+            GRRLIB_DrawImg(spx, py, cur_player, 0, sx, sy, 0xFFFFFFFF);
         } else {
             GRRLIB_Rectangle(spx, py, player_w, player_h, 0xFF7043FF, 1);
             GRRLIB_Rectangle(spx + 6, py + 4, player_w - 12, 14, 0xFFE0B2FF, 1);
