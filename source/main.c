@@ -18,10 +18,30 @@
 #include "puffer_bounce_png.h"
 #include "hook_png.h"
 #include "notes_png.h"
+#include "music_ogg.h"
+#include <string.h>
 
 #define MUSIC_PATH "sd:/apps/reel-rhythm-deluxe/music.ogg"
 
 // --- OGG Music Thread ---
+typedef struct { const unsigned char *data; size_t size; size_t pos; } MemOgg;
+static MemOgg g_mem_ogg = { music_ogg, 0, 0 };
+static size_t mem_read(void *ptr, size_t size, size_t nmemb, void *ds) {
+    MemOgg *m = (MemOgg *)ds; size_t bytes = size * nmemb;
+    if (m->pos >= m->size) return 0;
+    if (m->pos + bytes > m->size) bytes = m->size - m->pos;
+    memcpy(ptr, m->data + m->pos, bytes); m->pos += bytes;
+    return bytes / (size ? size : 1);
+}
+static int mem_seek(void *ds, ogg_int64_t off, int w) {
+    MemOgg *m = (MemOgg *)ds; ogg_int64_t np = (ogg_int64_t)m->pos;
+    if (w == SEEK_SET) np = off; else if (w == SEEK_CUR) np += off; else if (w == SEEK_END) np = (ogg_int64_t)m->size + off;
+    if (np < 0) np = 0; if (np > (ogg_int64_t)m->size) np = (ogg_int64_t)m->size;
+    m->pos = (size_t)np; return 0;
+}
+static int mem_close(void *ds) { (void)ds; return 0; }
+static long mem_tell(void *ds) { return (long)((MemOgg *)ds)->pos; }
+
 static OggVorbis_File g_vf;
 static int g_ogg_open = 0;
 static volatile int g_ogg_stop = 0;
@@ -65,12 +85,10 @@ static void *ogg_thread_func(void *arg) {
 }
 
 static void start_ogg_music(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return;
-    if (ov_open(fp, &g_vf, NULL, 0) < 0) {
-        fclose(fp);
-        return;
-    }
+    (void)path;
+    g_mem_ogg.data = music_ogg; g_mem_ogg.size = (size_t)music_ogg_size; g_mem_ogg.pos = 0;
+    ov_callbacks cb = { mem_read, mem_seek, mem_close, mem_tell };
+    if (ov_open_callbacks(&g_mem_ogg, &g_vf, NULL, 0, cb) < 0) return;
     g_ogg_open = 1;
     g_ogg_stop = 0;
     LWP_CreateThread(&g_ogg_thread, ogg_thread_func, NULL, g_ogg_stack, sizeof(g_ogg_stack), 64);
@@ -121,7 +139,7 @@ int main(void) {
 
     // Repeating 2000px segment x 23 = 46,000px (~3 minutes at 4.2 px/frame @ 60fps!)
     const int SEG_LEN = 2000;
-    const int NUM_SEGS = 23;
+    const int NUM_SEGS = 120;
     const float WORLD_W = (float)(SEG_LEN * NUM_SEGS);
     const int FRAMES_PER_BEAT = 30; // 120 BPM at 60 FPS
 
@@ -135,7 +153,7 @@ int main(void) {
         { 1760.0f, 270.0f, 240.0f, 210.0f }
     };
 
-    const int SEG_BOUNCE = 3;
+    const int SEG_BOUNCE = 1;
     Platform base_bounce[3] = {
         { 282.0f,  375.0f, 76.0f, 16.0f },
         { 1005.0f, 365.0f, 76.0f, 16.0f },
@@ -313,7 +331,7 @@ int main(void) {
                 float nx = cur_ox + notes[i].x;
                 float dx = p_cx - nx;
                 float dy = p_cy - notes[i].y;
-                if ((dx * dx + dy * dy) < (32.0f * 32.0f)) {
+                if ((dx * dx + dy * dy) < (48.0f * 48.0f)) {
                     notes[i].collected = true;
                     notes_collected++;
                     if (on_beat) beat_hit_flash = 10;
