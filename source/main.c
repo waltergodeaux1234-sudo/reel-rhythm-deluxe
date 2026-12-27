@@ -30,13 +30,48 @@ typedef struct {
 } Wall;
 
 typedef struct {
-    Vec2 anchors[MAX_ANCHORS]; // [0] is hook, last element is current bend corner
+    Vec2 anchors[MAX_ANCHORS]; // [0] is pufferfish anchor, rest are wrapped corners
     int count;
     float rest_length;
     bool attached;
 } Rope;
 
-// Helper: does line segment AB intersect segment CD?
+// Draw the N64-style pufferfish with red headphones at (cx, cy)
+static void drawPufferfishAnchor(float cx, float cy) {
+    // 1. Spikes behind the body (warm gold/tan)
+    GRRLIB_Circle(cx - 17, cy - 11, 4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx + 17, cy - 11, 4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx - 19, cy + 4,  4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx + 19, cy + 4,  4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx - 11, cy + 16, 4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx + 11, cy + 16, 4.0f, 0xD49B2AFF, true);
+    GRRLIB_Circle(cx,      cy - 18, 4.0f, 0xD49B2AFF, true);
+
+    // 2. Round pufferfish body + cream belly
+    GRRLIB_Circle(cx, cy, 17.0f, 0xF5BE41FF, true);       // Golden yellow body
+    GRRLIB_Circle(cx, cy + 6, 12.0f, 0xFFF3C4FF, true);   // Cream belly
+
+    // 3. Cute happy closed eyes (dark arcs / tiny lines)
+    GRRLIB_Line(cx - 8, cy - 2, cx - 5, cy - 5, 0x2B1E10FF);
+    GRRLIB_Line(cx - 5, cy - 5, cx - 2, cy - 2, 0x2B1E10FF);
+    GRRLIB_Line(cx + 2, cy - 2, cx + 5, cy - 5, 0x2B1E10FF);
+    GRRLIB_Line(cx + 5, cy - 5, cx + 8, cy - 2, 0x2B1E10FF);
+
+    // 4. Little smiling mouth
+    GRRLIB_Rectangle(cx - 3, cy + 2, 6, 3, 0x8C3B2BFF, true);
+
+    // 5. Red headphones (headband + ear cups)
+    GRRLIB_Circle(cx, cy - 3, 19.0f, 0xE62E3DFF, false);
+    GRRLIB_Circle(cx, cy - 4, 19.0f, 0xE62E3DFF, false);
+    GRRLIB_Circle(cx, cy - 5, 19.0f, 0xE62E3DFF, false);
+    // Cover bottom half of headband ring so it's just an arc over the top
+    // Left & right chunky red ear cups
+    GRRLIB_Rectangle(cx - 22, cy - 7, 7, 13, 0xE62E3DFF, true);
+    GRRLIB_Rectangle(cx - 20, cy - 5, 3, 9,  0xFF6B75FF, true); // Highlight
+    GRRLIB_Rectangle(cx + 15, cy - 7, 7, 13, 0xE62E3DFF, true);
+    GRRLIB_Rectangle(cx + 17, cy - 5, 3, 9,  0xFF6B75FF, true); // Highlight
+}
+
 static bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
     float s1x = b.x - a.x, s1y = b.y - a.y;
     float s2x = d.x - c.x, s2y = d.y - c.y;
@@ -47,14 +82,12 @@ static bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
     return (s >= 0.01f && s <= 0.99f && t >= 0.01f && t <= 0.99f);
 }
 
-// Helper: distance between two points
 static float dist2(Vec2 a, Vec2 b) {
     float dx = b.x - a.x;
     float dy = b.y - a.y;
     return sqrtf(dx * dx + dy * dy);
 }
 
-// Check if the last rope segment crosses a wall corner and wrap/unwrap
 static void updateRopeWrap(Rope *rope, Player *p, Wall w) {
     if (!rope->attached || rope->count < 1) return;
 
@@ -64,7 +97,6 @@ static void updateRopeWrap(Rope *rope, Player *p, Wall w) {
     Vec2 botLeft  = { w.x, w.y + w.h };
     Vec2 botRight = { w.x + w.w, w.y + w.h };
 
-    // 1. Wrap around wall edges if line crosses the wall
     if (rope->count < MAX_ANCHORS) {
         Vec2 last = rope->anchors[rope->count - 1];
         Vec2 candidates[4] = { topLeft, topRight, botLeft, botRight };
@@ -72,16 +104,14 @@ static void updateRopeWrap(Rope *rope, Player *p, Wall w) {
         Vec2 edgeB[4] = { botLeft, botRight, botRight, topRight };
 
         for (int i = 0; i < 4; i++) {
-            if (dist2(last, candidates[i]) < 4.0f) continue; // Don't wrap on same corner
+            if (dist2(last, candidates[i]) < 4.0f) continue;
             if (segmentsIntersect(last, pPos, edgeA[i], edgeB[i])) {
-                // Pick the closest top/bottom corner on that side
                 rope->anchors[rope->count++] = candidates[i];
                 break;
             }
         }
     }
 
-    // 2. Unwrap if player swings back to clear line-of-sight to previous anchor
     if (rope->count >= 2) {
         Vec2 prev = rope->anchors[rope->count - 2];
         bool blocked =
@@ -124,7 +154,7 @@ int main(void) {
     Player player = { 160.0f, 180.0f, 2.5f, 0.0f, 24.0f };
     Wall wall = { 290.0f, 180.0f, 60.0f, 200.0f };
     Rope rope;
-    rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f }; // Floating bobber above the wall
+    rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f };
     rope.count = 1;
     rope.rest_length = 150.0f;
     rope.attached = true;
@@ -144,7 +174,6 @@ int main(void) {
             rope.count = 1;
         }
 
-        // Hold A to latch onto the floating bobber above the wall
         if (down & WPAD_BUTTON_A) {
             rope.anchors[0] = (Vec2){ wall.x + wall.w / 2.0f, 90.0f };
             rope.count = 1;
@@ -166,11 +195,9 @@ int main(void) {
 
         player.vy += GRAVITY;
 
-        // Update corner wrapping before applying spring force
         updateRopeWrap(&rope, &player, wall);
 
         if (rope.attached) {
-            // Compute how much rope is already used by wrapped segments
             float used_len = 0.0f;
             for (int i = 0; i < rope.count - 1; i++) {
                 used_len += dist2(rope.anchors[i], rope.anchors[i + 1]);
@@ -225,15 +252,13 @@ int main(void) {
             u32 lineColor = (d > 100.0f) ? 0xFF5C8AFF : 0xFFFFFFFF;
             GRRLIB_Line(pivot.x, pivot.y, player.x, player.y, lineColor);
 
-            // Small yellow dot at each wrapped corner bend
             for (int i = 1; i < rope.count; i++) {
                 GRRLIB_Circle(rope.anchors[i].x, rope.anchors[i].y, 4.0f, 0xFFFF00FF, true);
             }
         }
 
-        // Bobber anchor above the wall
-        GRRLIB_Circle(rope.anchors[0].x, rope.anchors[0].y, 10.0f, 0xFFDD33FF, true);
-        GRRLIB_Circle(rope.anchors[0].x, rope.anchors[0].y, 5.0f, 0xFF4444FF, true);
+        // Draw the Pufferfish with red headphones instead of the old bobber!
+        drawPufferfishAnchor(rope.anchors[0].x, rope.anchors[0].y);
 
         // Player square
         GRRLIB_Rectangle(
