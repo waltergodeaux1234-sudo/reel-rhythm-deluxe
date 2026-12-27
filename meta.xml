@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Reel Rhythm Deluxe</name>
+  <coder>Waltergodeaux</coder>
+  <version>0.1</version>
+  <release_date>20261226000000</release_date>
+  <short_description>Umihara Kawase-inspired rhythm swing!</short_description>
+  <long_description>Swing on an elastic fishing line, wrap around dock corners, and stay on the beat!
+Controls:
+- A (Hold): Latch onto the bobber
+- D-Pad Left/Right: Pump your swing
+- D-Pad Up/Down: Reel in/out
+- B: Reset player
+- HOME: Return to Homebrew Channel</long_description>
+</app>
